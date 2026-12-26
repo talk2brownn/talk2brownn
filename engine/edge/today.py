@@ -117,14 +117,26 @@ def main() -> None:
     out_dir = OUTPUT_DIR / args.date.isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
     all_games: list[PricedGame] = []
+    failed: list[str] = []
     for sport in args.sport or SPORTS:
-        games = price_sport(sport, args.date, set(args.div) if args.div else None, con)
+        # One sport's feed failing (an expired key, a provider outage) must not
+        # stop the others from being priced and published.
+        try:
+            games = price_sport(sport, args.date, set(args.div) if args.div else None, con)
+        except Exception as exc:  # noqa: BLE001 - report and carry on
+            print(f"\n!!! {sport}: skipped, {type(exc).__name__}: {exc}")
+            failed.append(sport)
+            continue
         (out_dir / f"{sport}.json").write_text(json.dumps([g.to_dict() for g in games], indent=1))
         print(f"\n=== {sport}: {len(games)} games priced -> {out_dir / (sport + '.json')}\n")
         print_sheet(games, args.top)
         all_games += games
     if args.prices:
         print_ladder(selections_from_prices(all_games, args.prices))
+    if failed:
+        print(f"\nWARNING: no prices today for {', '.join(failed)} (see the errors above).")
+        if len(failed) == len(args.sport or SPORTS):
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
