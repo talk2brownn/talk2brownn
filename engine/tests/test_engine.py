@@ -230,3 +230,27 @@ def test_points_and_baseball_entries():
     e = {n: p for n, _, p in entries}
     assert e["Home win"] + e["Away win"] == pytest.approx(1.0)
     assert e["Home win"] > 0.5
+
+
+def test_one_failing_sport_does_not_stop_the_run(monkeypatch, tmp_path, capsys):
+    import sys
+    from edge import today
+
+    def fake_price_sport(sport, day, divisions, con):
+        if sport == "basketball":
+            raise RuntimeError("HTTP Error 403: Forbidden")
+        return []
+
+    monkeypatch.setattr(today, "price_sport", fake_price_sport)
+    monkeypatch.setattr(today, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["edge.today", "--date", "2026-12-26", "--no-log",
+                                      "--sport", "football", "--sport", "basketball", "--sport", "hockey"])
+    today.main()  # must not raise
+    out = capsys.readouterr().out
+    assert "basketball: skipped" in out and "WARNING" in out
+    written = sorted(p.name for p in (tmp_path / "2026-12-26").iterdir())
+    assert written == ["football.json", "hockey.json"]
+
+    monkeypatch.setattr(today, "price_sport", lambda *a: (_ for _ in ()).throw(RuntimeError("down")))
+    with pytest.raises(SystemExit):
+        today.main()  # every sport failing is still an error
