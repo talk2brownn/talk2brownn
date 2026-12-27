@@ -19,7 +19,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from . import basketball_day, football_day, handball_day, multisport_day
+from . import basketball_day, draws, football_day, handball_day, multisport_day
 from .data import store
 from .data.footballdata import load_fixtures
 from .data.http import DATA_DIR
@@ -54,6 +54,20 @@ def price_sport(sport: str, day: date, divisions: set[str] | None, con) -> list[
     if sport == "handball":
         return handball_day.run(day, log)
     return multisport_day.run(sport, day, log)
+
+
+def write_draws(day: date, out_dir: Path) -> None:
+    """Retrain the draw model on every finished match since 2019/20, back-test it
+    on the seasons it did not see, and rank today's fixtures by draw chance."""
+    model, hist, seasons = draws.train_for_today(day)
+    picks = draws.todays_draws(day, model, hist, seasons)
+    (out_dir / "draws.json").write_text(json.dumps({"picks": picks, "report": model.report}, indent=1))
+    r = model.report
+    print(f"\n=== draws: {len(picks)} fixtures ranked. Back-test on {r['test_matches']} unseen matches: "
+          f"daily top pick drew {r['daily_top_pick_hit_rate']:.1%} (avg odds {r['daily_top_pick_avg_odds']}), "
+          f"log loss {r['log_loss_model']} vs market {r['log_loss_market']}")
+    for d in picks[:5]:
+        print(f"    {d['kickoff']}  {d['home']} vs {d['away']}  draw {d['p_draw']:.1%}")
 
 
 def selections_from_prices(games: list[PricedGame], path: Path) -> list[Selection]:
@@ -111,6 +125,7 @@ def main() -> None:
     ap.add_argument("--top", type=int, default=3, help="candidates shown per game")
     ap.add_argument("--prices", type=Path, help="CSV of SportyBet prices")
     ap.add_argument("--no-log", action="store_true", help="skip the odds logger")
+    ap.add_argument("--no-draws", action="store_true", help="skip the draw model")
     args = ap.parse_args()
 
     con = None if args.no_log else store.connect()
@@ -133,6 +148,11 @@ def main() -> None:
         all_games += games
     if args.prices:
         print_ladder(selections_from_prices(all_games, args.prices))
+    if "football" in (args.sport or SPORTS) and not args.no_draws:
+        try:
+            write_draws(args.date, out_dir)
+        except Exception as exc:  # noqa: BLE001 - draws are an extra, never block prices
+            print(f"\n!!! draws: skipped, {type(exc).__name__}: {exc}")
     if failed:
         print(f"\nWARNING: no prices today for {', '.join(failed)} (see the errors above).")
         if len(failed) == len(args.sport or SPORTS):

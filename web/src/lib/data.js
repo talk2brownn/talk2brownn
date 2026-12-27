@@ -21,10 +21,13 @@ async function getJson(url) {
 export async function loadDay(date) {
   const day = date ?? (await getJson(`${BASE}/latest.json`)).date;
   const config = await getJson(`${BASE}/${day}/index.json`);
-  const entries = await Promise.all(
-    Object.keys(config.sports).map(async (sport) => [sport, await getJson(`${BASE}/${day}/${sport}.json`)]),
-  );
-  return { day, config, games: Object.fromEntries(entries) };
+  const [entries, picks] = await Promise.all([
+    Promise.all(
+      Object.keys(config.sports).map(async (sport) => [sport, await getJson(`${BASE}/${day}/${sport}.json`)]),
+    ),
+    config.picks ? getJson(`${BASE}/${day}/picks.json`).catch(() => null) : Promise.resolve(null),
+  ]);
+  return { day, config, games: Object.fromEntries(entries), picks };
 }
 
 export function marketKey(game, market) {

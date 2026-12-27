@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AboutView from './components/AboutView.jsx';
 import GameCard from './components/GameCard.jsx';
+import PicksView from './components/PicksView.jsx';
 import RecordView from './components/RecordView.jsx';
 import SlipView from './components/SlipView.jsx';
 import { SPORTS, dayLabel, kickoffParts, loadDay, marketKey } from './lib/data.js';
@@ -8,7 +9,8 @@ import { keys, load, save } from './lib/storage.js';
 import { check } from './lib/value.js';
 
 const VIEWS = [
-  { id: 'today', label: 'Today' },
+  { id: 'picks', label: 'Picks' },
+  { id: 'today', label: 'All games' },
   { id: 'slip', label: 'My slip' },
   { id: 'record', label: 'Record' },
   { id: 'about', label: 'How it works' },
@@ -20,7 +22,7 @@ const hasStarted = (kickoff) => new Date(`${kickoff.replace(' ', 'T')}:00+01:00`
 export default function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [view, setView] = useState('today');
+  const [view, setView] = useState('picks');
   const [sport, setSport] = useState('all');
   const [tier, setTier] = useState('all');
   const [query, setQuery] = useState('');
@@ -177,6 +179,7 @@ export default function App() {
             <Board games={games} today={data.day} config={data.config} prices={prices} setPrice={setPrice} />
           </>
         )}
+        {view === 'picks' && <PicksView picks={data.picks} stake={stake} onSave={saveSlip} />}
         {view === 'slip' && (
           <SlipView config={data.config} selections={selections} stake={stake} setStake={setStake}
             onClear={clearPrices} onSave={saveSlip} />

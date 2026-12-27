@@ -16,6 +16,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from . import daily_picks
 from .today import OUTPUT_DIR, SPORTS
 from .value import ABSOLUTE_MIN_ODDS, MEGA_MAX_ODDS, MEGA_MIN_ODDS, RULES, TIER_BUFFER
 
@@ -59,8 +60,20 @@ def export(day: date, out: Path) -> dict:
         games.sort(key=lambda g: (g["kickoff"], g["league"]))
         (dst / f"{sport}.json").write_text(json.dumps(games, separators=(",", ":")))
         counts[sport] = len(games)
+    all_games = []
+    for sport in counts:
+        all_games += json.loads((dst / f"{sport}.json").read_text())
+    draws_file = src / "draws.json"
+    draws = json.loads(draws_file.read_text()) if draws_file.exists() else None
+    if draws:
+        for d in draws["picks"]:
+            d["kickoff"] = lagos_kickoff({"sport": "football", "kickoff": d["kickoff"]})
+    picks = daily_picks.build(all_games, draws)
+    picks["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    (dst / "picks.json").write_text(json.dumps(picks, separators=(",", ":")))
     index = {
         "date": day.isoformat(),
+        "picks": True,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sports": counts,
         "rules": {f"{s}/{c}": {"min": lo, "max": hi, "edge": e} for (s, c), (lo, hi, e) in RULES.items()},
