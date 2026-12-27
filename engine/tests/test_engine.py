@@ -1,4 +1,5 @@
 import itertools
+from datetime import date
 import math
 
 import numpy as np
@@ -243,7 +244,7 @@ def test_one_failing_sport_does_not_stop_the_run(monkeypatch, tmp_path, capsys):
 
     monkeypatch.setattr(today, "price_sport", fake_price_sport)
     monkeypatch.setattr(today, "OUTPUT_DIR", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["edge.today", "--date", "2026-12-26", "--no-log",
+    monkeypatch.setattr(sys, "argv", ["edge.today", "--date", "2026-12-26", "--no-log", "--no-draws",
                                       "--sport", "football", "--sport", "basketball", "--sport", "hockey"])
     today.main()  # must not raise
     out = capsys.readouterr().out
@@ -254,3 +255,53 @@ def test_one_failing_sport_does_not_stop_the_run(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(today, "price_sport", lambda *a: (_ for _ in ()).throw(RuntimeError("down")))
     with pytest.raises(SystemExit):
         today.main()  # every sport failing is still an error
+
+
+# ------------------------------------------------------------------ daily slips and draws
+
+def _games(n=12):
+    gs = []
+    for i in range(n):
+        sport = ["football", "basketball", "hockey"][i % 3]
+        gs.append({"id": f"g{i}", "sport": sport, "league": "L", "tier": "A", "kickoff": "2026-12-28 15:00",
+                   "home": f"H{i}", "away": f"A{i}",
+                   "m": [["Over 1.5", "main", 0.72, 1.45], ["Home win", "main", 0.55, 1.9],
+                         ["Home or Draw (1X)", "main", 0.80, 1.31], ["4th quarter under 63.5", "main", 0.83, 1.25]]})
+    return gs
+
+
+def test_daily_slips_reach_targets_one_leg_per_match():
+    from edge.daily_picks import build, offered
+    picks = build(_games())
+    for slip in picks["slips"]:
+        if not slip["legs"]:
+            continue
+        assert slip["est_total_odds"] >= slip["target"] * 0.99
+        assert len({l["match"] for l in slip["legs"]}) == len(slip["legs"])
+        assert math.prod(l["probability"] for l in slip["legs"]) == pytest.approx(slip["chance"], rel=1e-3)
+        assert all(l["min_odds"] > l["fair_odds"] for l in slip["legs"])
+    assert picks["slips"][0]["legs"], "a 2-odds slip should always be possible"
+    assert not offered("basketball", "4th quarter under 63.5", 0.83)
+    assert offered("basketball", "Total over 229.5", 0.83)
+    assert all("4th quarter" not in l["market"] for s in picks["slips"] for l in s["legs"])
+
+
+def test_draw_model_learns_and_reports():
+    import numpy as np
+    from edge.draws import DrawRow, backtest, fit
+    rng = np.random.default_rng(5)
+    rows = []
+    for i in range(6000):
+        p_mkt = rng.uniform(0.18, 0.32)
+        close = rng.uniform(0, 0.6)
+        true_p = min(0.6, p_mkt + 0.25 * (0.3 - close))   # even games draw clearly more
+        drew = int(rng.random() < true_p)
+        season = "2425" if i < 4500 else "2526"
+        rows.append(DrawRow(f"m{i}", "E0", season, date(2026, 1, 1 + i % 28), "H", "A", p_mkt,
+                            [math.log(p_mkt / (1 - p_mkt)), close, 0.5, 0.26, 0.26],
+                            drew=drew, odds_pre=round(0.95 / p_mkt, 2)))
+    model = fit(rows)
+    assert 0 < model.predict(rows[0].feats) < 1
+    report = backtest(rows, "2526")
+    assert report["test_matches"] == 1500
+    assert report["log_loss_model"] < report["log_loss_market"]   # it learned the closeness effect

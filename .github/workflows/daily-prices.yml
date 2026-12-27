@@ -5,9 +5,12 @@
 #   CLOUDFLARE_API_TOKEN  a Cloudflare API token with Cloudflare Pages: Edit
 name: Daily prices
 
+# The main trigger is a punctual external call (workflow_dispatch) at about
+# 06:12 Lagos time. GitHub's own schedule often starts hours late, so it is
+# only a backup: it skips itself when today's prices are already published.
 on:
   schedule:
-    - cron: "17 5 * * *"   # 06:17 Lagos time
+    - cron: "17 5 * * *"   # backup, nominally 06:17 Lagos time
   workflow_dispatch: {}
 
 permissions:
@@ -18,7 +21,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: web/public/data/latest.json
+          sparse-checkout-cone-mode: false
+      - id: check
+        run: |
+          TODAY=$(TZ=Africa/Lagos date +%F)
+          LATEST=$(python3 -c "import json; print(json.load(open('web/public/data/latest.json'))['date'])" 2>/dev/null || echo none)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$LATEST" = "$TODAY" ]; then
+            echo "Prices for $TODAY are already published; backup run skipped."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   prices:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -37,6 +62,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Reuse downloaded match history
+        uses: actions/cache@v4
+        with:
+          path: engine/data/cache
+          key: match-history-${{ github.run_id }}
+          restore-keys: match-history-
       - name: Install engine dependencies
         run: pip install "numpy>=1.26" "scipy>=1.11" pytest
       - name: Test engine
