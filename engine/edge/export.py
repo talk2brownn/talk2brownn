@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -68,7 +68,13 @@ def export(day: date, out: Path) -> dict:
     if draws:
         for d in draws["picks"]:
             d["kickoff"] = lagos_kickoff({"sport": "football", "kickoff": d["kickoff"]})
-    picks = daily_picks.build(all_games, draws)
+    # Slips use games from now (with 10 minutes' margin) until 06:00 Lagos the
+    # next morning, which also covers US evening games played after midnight.
+    now = datetime.now(LAGOS) + timedelta(minutes=10)
+    start = max(now, datetime.combine(day, time(0, 0), LAGOS)).strftime("%Y-%m-%d %H:%M")
+    end = datetime.combine(day + timedelta(days=1), time(6, 0), LAGOS).strftime("%Y-%m-%d %H:%M")
+    picks = daily_picks.build(all_games, draws, start, end)
+    picks["window"] = {"from": start, "to": end}
     picks["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     (dst / "picks.json").write_text(json.dumps(picks, separators=(",", ":")))
     index = {

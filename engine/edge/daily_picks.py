@@ -93,7 +93,18 @@ def _slip_json(title: str, target: float | None, legs: list[Selection], games_by
             "chance": round(chance, 6), "one_in": round(1 / chance, 1) if chance else None}
 
 
-def build(games: list[dict], draws: dict | None = None) -> dict:
+def in_window(kickoff: str, start: str | None, end: str | None) -> bool:
+    """Kickoffs are "YYYY-MM-DD HH:MM" Lagos time, so plain string order is time order."""
+    return (start is None or kickoff > start) and (end is None or kickoff <= end)
+
+
+def build(games: list[dict], draws: dict | None = None,
+          start: str | None = None, end: str | None = None) -> dict:
+    """start/end limit legs to games kicking off after `start` (now) and by
+    `end` (next morning), so a slip never holds a game that has begun."""
+    games = [g for g in games if in_window(g["kickoff"], start, end)]
+    if draws:
+        draws = {**draws, "picks": [d for d in draws["picks"] if in_window(d["kickoff"], start, end)]}
     games_by_id = {g["id"]: g for g in games}
     small, big = _legs(games, LEG_MIN, LEG_MAX_SMALL), _legs(games, LEG_MIN, LEG_MAX_BIG)
     slips = []
