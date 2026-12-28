@@ -305,3 +305,14 @@ def test_draw_model_learns_and_reports():
     report = backtest(rows, "2526")
     assert report["test_matches"] == 1500
     assert report["log_loss_model"] < report["log_loss_market"]   # it learned the closeness effect
+
+
+def test_slips_skip_games_outside_the_window():
+    from edge.daily_picks import build
+    gs = _games()
+    gs[0]["kickoff"] = "2026-12-28 09:00"   # already started
+    gs[1]["kickoff"] = "2026-12-29 15:00"   # after the window
+    picks = build(gs, None, start="2026-12-28 10:00", end="2026-12-29 06:00")
+    used = {l["match"] for s in picks["slips"] + [picks["mega"]] for l in s["legs"]} | {l["match"] for l in picks["singles"]}
+    assert "H0 vs A0" not in used and "H1 vs A1" not in used
+    assert used, "games inside the window are still used"
