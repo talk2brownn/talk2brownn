@@ -28,7 +28,7 @@ LAGOS = ZoneInfo("Africa/Lagos")
 
 def lagos_kickoff(game: dict) -> str:
     """API-Sports times are already Lagos time; football-data.co.uk gives UK time."""
-    if game["sport"] != "football":
+    if game["sport"] != "football" or str(game.get("match_id", "")).startswith("af:"):
         return game["kickoff"]
     try:
         uk = datetime.strptime(game["kickoff"], "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo("Europe/London"))
@@ -67,7 +67,7 @@ def export(day: date, out: Path) -> dict:
     draws = json.loads(draws_file.read_text()) if draws_file.exists() else None
     if draws:
         for d in draws["picks"]:
-            d["kickoff"] = lagos_kickoff({"sport": "football", "kickoff": d["kickoff"]})
+            d["kickoff"] = lagos_kickoff({"sport": "football", "kickoff": d["kickoff"], "match_id": d["match_id"]})
     # Slips use games from now (with 10 minutes' margin) until 06:00 Lagos the
     # next morning, which also covers US evening games played after midnight.
     now = datetime.now(LAGOS) + timedelta(minutes=10)

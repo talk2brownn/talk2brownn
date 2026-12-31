@@ -19,7 +19,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from . import basketball_day, draws, football_day, handball_day, multisport_day
+from . import basketball_day, draws, football_api, football_day, handball_day, multisport_day
 from .data import store
 from .data.footballdata import load_fixtures
 from .data.http import DATA_DIR
@@ -48,7 +48,12 @@ def price_sport(sport: str, day: date, divisions: set[str] | None, con) -> list[
     if sport == "football":
         if log:
             log(football_odds_rows())
-        return football_day.run(day, divisions)
+        games = football_day.run(day, divisions)
+        if divisions is None:
+            # Every other league worldwide, from API-Football, so quiet European
+            # days (holidays, international breaks) still have football and draws.
+            games += football_api.run(day, football_data_leagues_today(games))
+        return games
     if sport == "basketball":
         return basketball_day.run(day, log)
     if sport == "handball":
@@ -56,11 +61,20 @@ def price_sport(sport: str, day: date, divisions: set[str] | None, con) -> list[
     return multisport_day.run(sport, day, log)
 
 
+def football_data_leagues_today(games: list[PricedGame]) -> set[int]:
+    """API-Football ids of the football-data.co.uk divisions already priced today."""
+    divs = {g.inputs.get("division") for g in games if g.match_id[:3] != "af:"}
+    return {football_api.FOOTBALL_DATA_LEAGUES[d] for d in divs if d in football_api.FOOTBALL_DATA_LEAGUES}
+
+
 def write_draws(day: date, out_dir: Path) -> None:
     """Retrain the draw model on every finished match since 2019/20, back-test it
     on the seasons it did not see, and rank today's fixtures by draw chance."""
     model, hist, seasons = draws.train_for_today(day)
     picks = draws.todays_draws(day, model, hist, seasons)
+    covered = {football_api.FOOTBALL_DATA_LEAGUES[p["div"]] for p in picks if p["div"] in football_api.FOOTBALL_DATA_LEAGUES}
+    picks = sorted(picks + draws.rank_api_fixtures(football_api.fixtures(day, covered), model, hist, seasons),
+                   key=lambda d: d["p_draw"], reverse=True)
     (out_dir / "draws.json").write_text(json.dumps({"picks": picks, "report": model.report}, indent=1))
     r = model.report
     print(f"\n=== draws: {len(picks)} fixtures ranked. Back-test on {r['test_matches']} unseen matches: "

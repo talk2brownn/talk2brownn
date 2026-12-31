@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import urllib.error
 from urllib.parse import urlencode
 
 from .http import fetch
@@ -37,11 +39,38 @@ class ApiError(RuntimeError):
     pass
 
 
+# The free plan also limits requests per minute (about 10 for football), so
+# requests that reach the network are spaced out; cached answers cost nothing.
+MIN_INTERVAL = {"football": 6.5}
+_last_call: dict[str, float] = {}
+
+
+def _cached(name: str, max_age_hours: float) -> bool:
+    from .http import CACHE_DIR
+    path = CACHE_DIR / name
+    return path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600
+
+
 def get(sport: str, endpoint: str, max_age_hours: float = 6.0, **params) -> list[dict]:
     query = urlencode(sorted(params.items()))
     url = f"{HOSTS[sport]}/{endpoint}?{query}"
     name = f"apisports/{sport}/{endpoint}/{query.replace('&', '_').replace('=', '-') or 'all'}.json"
-    body = fetch(url, name, max_age_hours, headers=_KEY_HEADER)
+    if not _cached(name, max_age_hours):
+        wait = MIN_INTERVAL.get(sport, 0) - (time.time() - _last_call.get(sport, 0))
+        if wait > 0:
+            time.sleep(wait)
+        _last_call[sport] = time.time()
+    try:
+        body = fetch(url, name, max_age_hours, headers=_KEY_HEADER)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 429:
+            raise ApiError(f"{sport}/{endpoint}: HTTP {exc.code}") from exc
+        time.sleep(61)   # rate limited: wait out the minute once, then retry
+        _last_call[sport] = time.time()
+        try:
+            body = fetch(url, name, max_age_hours, headers=_KEY_HEADER)
+        except urllib.error.HTTPError as exc2:
+            raise ApiError(f"{sport}/{endpoint}: HTTP {exc2.code} after retry") from exc2
     data = json.loads(body)
     errors = data.get("errors")
     if errors:
