@@ -1,15 +1,9 @@
 {
  "date": "2026-12-31",
  "picks": true,
- "generated_at": "2026-12-31T14:58:21+00:00",
+ "generated_at": "2026-12-31T17:14:38+00:00",
  "sports": {
-  "football": 0,
-  "basketball": 5,
-  "handball": 0,
-  "hockey": 8,
-  "nfl": 3,
-  "rugby": 0,
-  "baseball": 0
+  "football": 0
  },
  "rules": {
   "football/main": {
