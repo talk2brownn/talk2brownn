@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from datetime import date
 
-from .data.apisports import ApiError, games_on, odds_for_game
+from .data.apisports import MAX_ODDS, ApiError, games_on, half_rank, odds_for_game
 from .handball import TEAM_GOALS_SD, handball_grid
 from .quotes import enrich
 from .sheet import PricedGame, bookmaker_bets, odds_rows, half_line, implied_margin, implied_total, price_list
@@ -24,7 +24,6 @@ TIER_B = {("Denmark", "Bambusa Kvindeligaen Women"), ("Norway", "Elkjop-ligaen")
           ("Europe", "EHF European League"), ("Europe", "EHF Champions League Women"),
           ("Hungary", "NB I"), ("Poland", "Superliga"), ("Portugal", "Andebol 1"),
           ("France", "Proligue"), ("Germany", "Bundesliga Women")}
-MAX_ODDS_REQUESTS = 40
 SPORT = "handball"
 FIRST_HALF_SHARE = 0.49
 MATCH_SD = TEAM_GOALS_SD * math.sqrt(2)
@@ -70,9 +69,10 @@ def run(today: date | None = None, log=None) -> list[PricedGame]:
     """log: optional callback receiving raw odds rows for the odds logger."""
     today = today or date.today()
     games = [g for g in games_on("handball", today.isoformat()) if g["status"]["short"] == "NS"]
-    games.sort(key=lambda g: ("ABC".index(tier_of(g["country"]["name"], g["league"]["name"])), g["date"]))
+    games.sort(key=lambda g: (half_rank(g["date"][:16].replace("T", " ")),
+                              "ABC".index(tier_of(g["country"]["name"], g["league"]["name"])), g["date"]))
     out = []
-    for g in games[:MAX_ODDS_REQUESTS]:
+    for g in games[:MAX_ODDS]:
         tier = tier_of(g["country"]["name"], g["league"]["name"])
         try:
             raw = odds_for_game("handball", g["id"])

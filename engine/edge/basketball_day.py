@@ -16,7 +16,7 @@ from datetime import date
 from scipy.stats import norm
 
 from .basketball import MARGIN_SD, TOTAL_SD, BasketballMatch
-from .data.apisports import ApiError, games_on, odds_for_game
+from .data.apisports import MAX_ODDS, ApiError, games_on, half_rank, odds_for_game
 from .odds import fair_probabilities
 from .quotes import enrich
 from .sheet import PricedGame, bookmaker_bets, odds_rows, half_line, implied_margin, implied_total, price_list
@@ -24,7 +24,6 @@ from .sheet import PricedGame, bookmaker_bets, odds_rows, half_line, implied_mar
 TIER_A = {"nba", "euroleague"}
 TIER_B = {"eurocup", "acb", "lega a", "bbl", "lnb", "pro a", "nbl", "cba", "vtb united league",
           "super ligi", "basket league", "aba league", "liga endesa", "lnb pro a", "bsl"}
-MAX_ODDS_REQUESTS = 40
 SPORT = "basketball"
 PERIOD_NAMES = {"game": "Total", "1h": "1st half", "q1": "1st quarter", "q2": "2nd quarter",
                 "q3": "3rd quarter", "q4": "4th quarter"}
@@ -97,12 +96,13 @@ def run(today: date | None = None, log=None) -> list[PricedGame]:
     """log: optional callback receiving raw odds rows for the odds logger."""
     today = today or date.today()
     games = [g for g in games_on("basketball", today.isoformat()) if g["status"]["short"] == "NS"]
-    games.sort(key=lambda g: ("ABC".index(tier_of(g["league"]["name"])), g["date"]))
+    games.sort(key=lambda g: (half_rank(g["date"][:16].replace("T", " ")),
+                              "ABC".index(tier_of(g["league"]["name"])), g["date"]))
     out, requests = [], 0
     for g in games:
         tier = tier_of(g["league"]["name"])
-        if tier == "C" or requests >= MAX_ODDS_REQUESTS:
-            continue
+        if requests >= MAX_ODDS:
+            break
         requests += 1
         try:
             raw = odds_for_game("basketball", g["id"])
