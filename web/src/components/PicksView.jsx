@@ -17,9 +17,11 @@ export default function PicksView({ picks, stake, onSave }) {
         <h2>Today's slips</h2>
         <p className="small">
           Built every morning from the sharpest prices available, choosing the legs with the best chance of all
-          winning. Odds shown are <strong>estimated SportyBet prices</strong>, so check each leg on SportyBet. If
-          SportyBet pays the <strong>value at</strong> price or more, that leg is also good value. No slip is sure:
-          the real chance is on every card.
+          winning. The big number is an <strong>estimated SportyBet price</strong>. Under it, where available, is{' '}
+          <strong>1xBet's real price</strong> for the same line: PariPesa runs on 1xBet's platform, so its lines are
+          usually close. You also see the sharp main line each pick was built from, and when. Lines move during
+          the day, so compare before you book. If a bookmaker pays the <strong>value at</strong> price or more, that
+          leg is also good value. No slip is sure: the real chance is on every card.
         </p>
       </section>
 
@@ -56,10 +58,21 @@ function Leg({ leg }) {
         <span className="muted small">{time} · {leg.league}</span>
       </div>
       <div className="pick-nums">
-        <span className="pick-odds">{leg.est_odds.toFixed(2)}</span>
+        <span className="pick-odds" title="Estimated SportyBet price">{leg.est_odds.toFixed(2)}</span>
         <span className="small">{pct(leg.probability)} chance</span>
         <span className="need small">value at {leg.min_odds.toFixed(2)}+</span>
       </div>
+      {(leg.source || leg.guide_odds) && (
+        <div className="pick-source small">
+          {leg.guide_odds && (
+            <span className={leg.guide_value ? 'guide is-value' : 'guide'}>
+              {leg.guide_book} {leg.guide_odds.toFixed(2)} <span className="muted">(PariPesa guide)</span>
+              {leg.guide_value && <strong> · value</strong>}
+            </span>
+          )}
+          {leg.source && <span className="muted">{leg.source}</span>}
+        </div>
+      )}
     </li>
   );
 }

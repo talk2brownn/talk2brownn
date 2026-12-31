@@ -14,6 +14,7 @@ from datetime import date
 
 from .data.apisports import ApiError, games_on, odds_for_game
 from .handball import TEAM_GOALS_SD, handball_grid
+from .quotes import enrich
 from .sheet import PricedGame, bookmaker_bets, odds_rows, half_line, implied_margin, implied_total, price_list
 
 TIER_A = {("Denmark", "Herre Handbold Ligaen"), ("Germany", "Bundesliga"), ("France", "Starligue"),
@@ -74,7 +75,8 @@ def run(today: date | None = None, log=None) -> list[PricedGame]:
     for g in games[:MAX_ODDS_REQUESTS]:
         tier = tier_of(g["country"]["name"], g["league"]["name"])
         try:
-            picked = bookmaker_bets(odds_for_game("handball", g["id"]))
+            raw = odds_for_game("handball", g["id"])
+            picked = bookmaker_bets(raw)
         except ApiError:
             continue
         if not picked:
@@ -91,6 +93,7 @@ def run(today: date | None = None, log=None) -> list[PricedGame]:
                         tier, g["date"][:16].replace("T", " "), g["teams"]["home"]["name"],
                         g["teams"]["away"]["name"],
                         {"total": round(total, 1), "margin": round(margin, 1), "bookmaker": book})
+        enrich(pg.inputs, raw, bets)
         pg.markets = price_list("handball", tier, catalogue(home, away))
         out.append(pg)
     return out

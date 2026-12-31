@@ -316,3 +316,29 @@ def test_slips_skip_games_outside_the_window():
     used = {l["match"] for s in picks["slips"] + [picks["mega"]] for l in s["legs"]} | {l["match"] for l in picks["singles"]}
     assert "H0 vs A0" not in used and "H1 vs A1" not in used
     assert used, "games inside the window are still used"
+
+
+# ------------------------------------------------------------------ real lines and guide prices
+
+def test_market_parsing_and_guide_quotes():
+    from edge.quotes import guide_quote, main_line_text, main_lines, near_main, parse
+    p = parse("Home team over 53.5 (1st half)")
+    assert (p["kind"], p["team"], p["period"], p["line"]) == ("team", "home", "h1", 53.5)
+    assert parse("4th quarter under 59.5")["period"] == "q4"
+    assert parse("Home -1.5")["kind"] == "spread" and parse("Home by 6+")["line"] is None
+    q = {"1xBet": {"Over/Under": {"Under 218.5": 1.30}, "Asian Handicap": {"Away -8.5": 1.90},
+                   "Home/Away": {"Home": 1.20}, "3Way Result": {"Draw": 3.4}}}
+    assert guide_quote("basketball", "Total under 218.5", q) == 1.30
+    assert guide_quote("nfl", "Away handicap +8.5", q) == 1.90     # API quotes the home side's line
+    assert guide_quote("basketball", "Home win", q) == 1.20
+    assert guide_quote("rugby", "Draw", q) == 3.4
+    assert guide_quote("basketball", "Total over 300.5", q) is None
+    bets = {"Over/Under": [{"value": "Over 208.5", "odd": "1.91"}, {"value": "Under 208.5", "odd": "1.95"},
+                           {"value": "Over 215.5", "odd": "2.60"}, {"value": "Under 215.5", "odd": "1.50"}]}
+    lines = main_lines(bets)
+    assert lines["total"][0] == 208.5
+    inp = {"lines": lines, "bookmaker": "Pncl", "priced_at": "06:13"}
+    assert main_line_text("basketball", "Total under 218.5", inp) == "Pinnacle main total 208.5 (1.91/1.95) at 06:13"
+    assert near_main("basketball", "Total under 218.5", inp) is True
+    assert near_main("basketball", "Total under 222.5", inp) is False
+    assert near_main("hockey", "Over 4.5", inp) is None
