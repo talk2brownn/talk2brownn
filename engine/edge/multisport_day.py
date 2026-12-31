@@ -19,6 +19,7 @@ from .hockey import (F5_SHARE, PERIOD_SHARE, baseball_grid, hockey_grid, implied
                      win_incl_extra)
 from .odds import fair_probabilities
 from .points import PERIOD_SD_SCALE, SPORT_DEFAULTS, PointsMatch
+from .quotes import enrich
 from .sheet import (PricedGame, _pairs, bookmaker_bets, half_line, implied_margin,
                     implied_total, odds_rows, price_list)
 
@@ -197,7 +198,8 @@ def run(sport: str, today: date | None = None, log=None) -> list[PricedGame]:
     for g in games[:MAX_ODDS_REQUESTS]:
         tier = tier_of(sport, g["league"])
         try:
-            picked = bookmaker_bets(odds_for_game(sport, g["id"]))
+            raw = odds_for_game(sport, g["id"])
+            picked = bookmaker_bets(raw)
         except ApiError:
             continue
         if not picked:
@@ -210,6 +212,7 @@ def run(sport: str, today: date | None = None, log=None) -> list[PricedGame]:
             continue
         entries, inputs = built
         inputs["bookmaker"] = book
+        enrich(inputs, raw, bets)
         seen, unique = set(), []
         for x in entries:
             if x[0] not in seen:

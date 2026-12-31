@@ -18,6 +18,7 @@ from scipy.stats import norm
 from .basketball import MARGIN_SD, TOTAL_SD, BasketballMatch
 from .data.apisports import ApiError, games_on, odds_for_game
 from .odds import fair_probabilities
+from .quotes import enrich
 from .sheet import PricedGame, bookmaker_bets, odds_rows, half_line, implied_margin, implied_total, price_list
 
 TIER_A = {"nba", "euroleague"}
@@ -91,7 +92,8 @@ def run(today: date | None = None, log=None) -> list[PricedGame]:
             continue
         requests += 1
         try:
-            picked = bookmaker_bets(odds_for_game("basketball", g["id"]))
+            raw = odds_for_game("basketball", g["id"])
+            picked = bookmaker_bets(raw)
         except ApiError:
             continue
         if not picked:
@@ -104,6 +106,7 @@ def run(today: date | None = None, log=None) -> list[PricedGame]:
             continue
         bm, inputs = built
         inputs["bookmaker"] = book
+        enrich(inputs, raw, bets)
         pg = PricedGame("basketball", f"bb:{g['id']}", f"{g['country']['name']} {g['league']['name']}",
                         tier, g["date"][:16].replace("T", " "), g["teams"]["home"]["name"],
                         g["teams"]["away"]["name"], inputs)

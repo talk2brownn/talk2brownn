@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 
 from .ladder import best_slip
+from .quotes import GUIDE_BOOK, guide_quote, main_line_text, near_main
 from .value import RULES, TIER_BUFFER, Selection
 
 # SportyBet's typical margin by sport and market type (screenshot measurements).
@@ -68,7 +69,9 @@ def _legs(games: list[dict], lo: float, hi: float) -> list[Selection]:
     for g in games:
         for name, category, p, _ in g["m"]:
             o = est_odds(p, g["sport"], category)
-            if lo <= o <= hi and offered(g["sport"], name, p):
+            near = near_main(g["sport"], name, g.get("inputs") or {})
+            listed = near if near is not None else offered(g["sport"], name, p)
+            if lo <= o <= hi and listed:
                 # Tier penalty nudges near-ties toward the leagues we price best.
                 p_rank = p * (1 - TIER_PENALTY.get(g["tier"], 0.03))
                 out.append(Selection(g["sport"], category, g["id"], f"{g['home']} vs {g['away']}",
@@ -79,10 +82,15 @@ def _legs(games: list[dict], lo: float, hi: float) -> list[Selection]:
 def _leg_json(s: Selection, games_by_id: dict) -> dict:
     g = games_by_id[s.match_id]
     p = next(row[2] for row in g["m"] if row[0] == s.market)
+    inputs = g.get("inputs") or {}
+    min_odds = min_value_odds(p, s.sport, s.category, g["tier"])
+    guide = guide_quote(s.sport, s.market, inputs.get("quotes") or {})
     return {"sport": s.sport, "match": s.match, "league": g["league"], "tier": g["tier"],
             "kickoff": g["kickoff"], "market": s.market, "probability": round(p, 4),
-            "est_odds": s.odds, "fair_odds": round(1 / p, 2),
-            "min_odds": min_value_odds(p, s.sport, s.category, g["tier"])}
+            "est_odds": s.odds, "fair_odds": round(1 / p, 2), "min_odds": min_odds,
+            "source": main_line_text(s.sport, s.market, inputs),
+            "guide_book": GUIDE_BOOK if guide else None, "guide_odds": guide,
+            "guide_value": bool(guide and guide >= min_odds)}
 
 
 def _slip_json(title: str, target: float | None, legs: list[Selection], games_by_id: dict) -> dict:
