@@ -68,13 +68,26 @@ def match_from_lines(bets: dict[str, list]) -> tuple[BasketballMatch, dict] | No
     if total is None or margin is None:
         return None
     shares = {}
-    for period, bet in (("1h", "Over/Under 1st Half"), ("q1", "Over/Under 1st Qtr"), ("q2", "Over/Under 2nd Qtr")):
+    for period, bet in (("1h", "Over/Under 1st Half"), ("q1", "Over/Under 1st Qtr"), ("q2", "Over/Under 2nd Qtr"),
+                        ("q3", "Over/Under 3rd Qtr"), ("q4", "Over/Under 4th Qtr")):
         t = implied_total(bets.get(bet, []), TOTAL_SD[period])
-        lo, hi = (0.45, 0.55) if period == "1h" else (0.21, 0.29)
+        lo, hi = (0.45, 0.55) if period == "1h" else (0.21, 0.30)
         if t is not None and lo <= t / total <= hi:
             shares[period] = t / total
+    # Fill what the bookmaker did not quote from what it did, instead of
+    # assuming every quarter is exactly a quarter of the game.
+    if "1h" not in shares and "q1" in shares and "q2" in shares:
+        shares["1h"] = shares["q1"] + shares["q2"]
     if "1h" in shares:
         shares["2h"] = 1 - shares["1h"]
+        for q in ("q1", "q2"):
+            other = "q2" if q == "q1" else "q1"
+            if q not in shares:
+                shares[q] = shares["1h"] - shares[other] if other in shares else shares["1h"] / 2
+        for q in ("q3", "q4"):
+            other = "q4" if q == "q3" else "q3"
+            if q not in shares:
+                shares[q] = shares["2h"] - shares[other] if other in shares else shares["2h"] / 2
     home, away = (total + margin) / 2, (total - margin) / 2
     inputs = {"total": round(total, 1), "margin": round(margin, 1), "shares": shares}
     return BasketballMatch(home, away, shares=shares), inputs
