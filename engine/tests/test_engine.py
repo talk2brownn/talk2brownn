@@ -342,3 +342,14 @@ def test_market_parsing_and_guide_quotes():
     assert near_main("basketball", "Total under 218.5", inp) is True
     assert near_main("basketball", "Total under 222.5", inp) is False
     assert near_main("hockey", "Over 4.5", inp) is None
+
+
+def test_basketball_quarters_follow_the_bookmaker_lines():
+    from edge.basketball_day import match_from_lines
+    v = lambda line, o=1.91, u=1.91: [{"value": f"Over {line}", "odd": str(o)}, {"value": f"Under {line}", "odd": str(u)}]
+    bets = {"Over/Under": v(229.5), "Asian Handicap": [{"value": "Home -9.5", "odd": "1.91"}, {"value": "Away -9.5", "odd": "1.91"}],
+            "Over/Under 1st Half": v(115.5), "Over/Under 3rd Qtr": v(60.5)}
+    bm, inputs = match_from_lines(bets)
+    assert bm.expected_total("q3") == pytest.approx(60.5, abs=0.2)          # Pinnacle's own 3rd-quarter line
+    assert bm.expected_total("q4") == pytest.approx(229.5 - 115.5 - 60.5, abs=0.3)
+    assert bm.total_over(59.5, "q3") > 0.5                                   # under 59.5 is not a 61% shot
