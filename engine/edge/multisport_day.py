@@ -14,7 +14,7 @@ from datetime import date
 
 from scipy.stats import norm
 
-from .data.apisports import ApiError, games_on, normalize, odds_for_game
+from .data.apisports import MAX_ODDS, ApiError, games_on, half_rank, normalize, odds_for_game
 from .hockey import (F5_SHARE, PERIOD_SHARE, baseball_grid, hockey_grid, implied_rates,
                      win_incl_extra)
 from .odds import fair_probabilities
@@ -23,7 +23,6 @@ from .quotes import enrich
 from .sheet import (PricedGame, _pairs, bookmaker_bets, half_line, implied_margin,
                     implied_total, odds_rows, price_list)
 
-MAX_ODDS_REQUESTS = 40
 
 TIERS = {
     "hockey": ({"nhl", "khl", "shl", "liiga", "del", "national league", "extraliga"},
@@ -192,10 +191,10 @@ BUILDERS = {
 def run(sport: str, today: date | None = None, log=None) -> list[PricedGame]:
     today = today or date.today()
     games = [normalize(sport, g) for g in games_on(sport, today.isoformat())]
-    games = [g for g in games if g["status"] == "NS" and tier_of(sport, g["league"]) != "C"]
-    games.sort(key=lambda g: (tier_of(sport, g["league"]), g["date"]))
+    games = [g for g in games if g["status"] == "NS"]
+    games.sort(key=lambda g: (half_rank(g["date"]), tier_of(sport, g["league"]), g["date"]))
     out = []
-    for g in games[:MAX_ODDS_REQUESTS]:
+    for g in games[:MAX_ODDS]:
         tier = tier_of(sport, g["league"])
         try:
             raw = odds_for_game(sport, g["id"])

@@ -41,7 +41,26 @@ class ApiError(RuntimeError):
 
 # The free plan also limits requests per minute (about 10 for football), so
 # requests that reach the network are spaced out; cached answers cost nothing.
-MIN_INTERVAL = {"football": 6.5}
+MIN_INTERVAL = {"football": 6.5, "basketball": 2.2, "handball": 2.2, "hockey": 2.2, "nfl": 2.2,
+                "rugby": 2.2, "baseball": 2.2}
+# Odds requests per sport per run. Two runs a day (06:12 and 18:12) stay under
+# the free plan's 100 requests a day: 2 x (1 fixture list + 45 odds) = 92.
+MAX_ODDS = int(os.environ.get("EDGE_MAX_ODDS", "45"))
+
+
+def half_rank(kickoff: str) -> int:
+    """0 for games this run should price first, 1 for the rest.
+
+    The morning run spends its allowance on games before 19:00 Lagos first;
+    the evening run then prices the later games closer to their start, so
+    the two runs together cover about twice as many games."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    now = datetime.now(ZoneInfo("Africa/Lagos"))
+    if now.hour >= 12:
+        return 0
+    same_day = kickoff[:10] == now.date().isoformat()
+    return 0 if same_day and kickoff[11:16] < "19:00" else 1
 _last_call: dict[str, float] = {}
 
 

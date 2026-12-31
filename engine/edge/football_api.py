@@ -16,13 +16,13 @@ import statistics
 import zlib
 from datetime import date
 
-from .data.apisports import ApiError, get
+from .data.apisports import MAX_ODDS, ApiError, get, half_rank
+from .leagues import book, record_results
 from .football import FootballMatch, xg_from_market
 from .football_day import price_match
 from .odds import fair_probabilities
 from .sheet import PricedGame
 
-MAX_ODDS_REQUESTS = 40   # per run; the free plan allows 100 a day
 # API-Football league ids of the divisions football-data.co.uk already covers.
 FOOTBALL_DATA_LEAGUES = {
     "E0": 39, "E1": 40, "E2": 41, "E3": 42, "EC": 43, "SC0": 179, "SC1": 180, "SC2": 183, "SC3": 184,
@@ -65,10 +65,16 @@ def fixtures(day: date, skip_leagues: set[int]) -> list[dict]:
         fx = get("football", "fixtures", 2, date=day.isoformat(), timezone="Africa/Lagos")
     except ApiError:
         return []
+    record_results(fx, day.isoformat())   # every finished match teaches the league draw rates
     todo = [f for f in fx if f["fixture"]["status"]["short"] == "NS" and f["league"]["id"] not in skip_leagues]
-    todo.sort(key=lambda f: (f["league"]["id"] not in TIER_B, f["fixture"]["date"]))
+    lb = book()
+    # Spend the allowance on draw-prone leagues first (their draw rate, a small
+    # nudge for leagues we price well), earlier games in the morning run.
+    todo.sort(key=lambda f: (half_rank(f["fixture"]["date"][:16].replace("T", " ")),
+                             -(lb.league_rate(f["league"]["id"]) + (0.01 if f["league"]["id"] in TIER_B else 0)),
+                             f["fixture"]["date"]))
     out = []
-    for f in todo[:MAX_ODDS_REQUESTS]:
+    for f in todo[:MAX_ODDS]:
         try:
             o = get("football", "odds", 2, fixture=f["fixture"]["id"])
         except ApiError:

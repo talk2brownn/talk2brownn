@@ -257,20 +257,28 @@ def todays_draws(today: date, model: DrawModel, hist: _History, seasons: list[st
 
 
 def rank_api_fixtures(fixtures: list[dict], model: DrawModel, hist: _History, seasons: list[str]) -> list[dict]:
-    """Draw chances for API-Football fixtures (leagues with no history here, so
-    the league and team draw rates fall back to the typical 26%)."""
-    season = seasons[-1]
+    """Draw chances for API-Football fixtures worldwide. League and team draw
+    rates come from the league book (16 extra leagues' history plus every
+    result the engine has archived), shrunk toward 26% where data is thin."""
+    from .leagues import book
+    lb = book()
     out = []
     for f in fixtures:
         d, t = f["kickoff"].split(" ")
         raw = {k: str(v) for k, v in f["prices"].items()}
         row = MatchRow("API", date.fromisoformat(d), t, f["home"], f["away"], raw)
-        feats = _features(row, season, hist, seasons)
-        if feats is None:
+        m = _market(row)
+        if m is None:
             continue
+        pd, closeness, p_over = m
+        lid = f["league_id"]
+        team = (lb.team_rate(lid, f["home"]) + lb.team_rate(lid, f["away"])) / 2
+        feats = DrawRow(f["id"], "API", seasons[-1], row.date, f["home"], f["away"], pd,
+                        [math.log(pd / (1 - pd)), closeness, p_over, lb.league_rate(lid), team])
         p = model.predict(feats.feats)
         out.append({"match_id": f["id"], "div": "API", "league": f["league"], "tier": f["tier"],
                     "home": f["home"], "away": f["away"], "kickoff": f["kickoff"],
                     "p_draw": round(p, 4), "p_market": round(feats.p_market, 4),
-                    "odds_avg": round(f["prices"]["AvgD"], 2)})
+                    "odds_avg": round(f["prices"]["AvgD"], 2),
+                    "league_draw_rate": round(lb.league_rate(lid), 3), "league_games": lb.games(lid)})
     return out
