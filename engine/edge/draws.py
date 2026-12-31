@@ -254,3 +254,23 @@ def todays_draws(today: date, model: DrawModel, hist: _History, seasons: list[st
                     "kickoff": f"{f.date.isoformat()} {f.time}", "p_draw": round(p, 4),
                     "p_market": round(row.p_market, 4), "odds_avg": row.odds_pre})
     return sorted(out, key=lambda d: d["p_draw"], reverse=True)
+
+
+def rank_api_fixtures(fixtures: list[dict], model: DrawModel, hist: _History, seasons: list[str]) -> list[dict]:
+    """Draw chances for API-Football fixtures (leagues with no history here, so
+    the league and team draw rates fall back to the typical 26%)."""
+    season = seasons[-1]
+    out = []
+    for f in fixtures:
+        d, t = f["kickoff"].split(" ")
+        raw = {k: str(v) for k, v in f["prices"].items()}
+        row = MatchRow("API", date.fromisoformat(d), t, f["home"], f["away"], raw)
+        feats = _features(row, season, hist, seasons)
+        if feats is None:
+            continue
+        p = model.predict(feats.feats)
+        out.append({"match_id": f["id"], "div": "API", "league": f["league"], "tier": f["tier"],
+                    "home": f["home"], "away": f["away"], "kickoff": f["kickoff"],
+                    "p_draw": round(p, 4), "p_market": round(feats.p_market, 4),
+                    "odds_avg": round(f["prices"]["AvgD"], 2)})
+    return out

@@ -40,7 +40,9 @@ BETS = {
     "winner2": ["Home/Away"], "winner3": ["3Way Result"],
     "double": ["Double Chance"], "btts": ["Both Teams To Score"],
 }
-KEEP = {b for names in BETS.values() for b in names}
+FOOTBALL_BETS = {"result": "Match Winner", "total": "Goals Over/Under", "btts": "Both Teams Score",
+                 "double": "Double Chance"}
+KEEP = {b for names in BETS.values() for b in names} | set(FOOTBALL_BETS.values())
 
 # How far (in points or goals) a pick's line may sit from the main line.
 TOLERANCE = {
@@ -156,6 +158,8 @@ def _home_handicap(market: str, p: dict) -> float | None:
 def guide_quote(sport: str, market: str, quotes: dict) -> float | None:
     """1xBet's price for exactly this market and line, if it quotes it."""
     q = quotes.get(GUIDE_BOOK) or {}
+    if sport == "football":
+        return _football_quote(market, q)
     p = parse(market)
     tries: list[tuple[str, str]] = []
     if p["kind"] in ("total", "team") and p["line"] is not None:
@@ -222,3 +226,20 @@ def near_main(sport: str, market: str, inputs: dict) -> bool | None:
             tol["h1"] if p["period"] == "h1" else tol["total"]
         return abs(p["line"] - main) <= band
     return None
+
+
+def _football_quote(market: str, q: dict) -> float | None:
+    """API-Football names for the main football markets."""
+    m = market.strip()
+    simple = {"Home win": ("Match Winner", "Home"), "Draw": ("Match Winner", "Draw"),
+              "Away win": ("Match Winner", "Away"), "GG (both teams score)": ("Both Teams Score", "Yes"),
+              "NG": ("Both Teams Score", "No"), "Home or Draw (1X)": ("Double Chance", "Home/Draw"),
+              "Home or Away (12)": ("Double Chance", "Home/Away"), "Draw or Away (X2)": ("Double Chance", "Draw/Away")}
+    if m in simple:
+        bet, value = simple[m]
+    else:
+        hit = re.fullmatch(r"(Over|Under) (\d+\.5)", m)
+        if not hit:
+            return None
+        bet, value = "Goals Over/Under", f"{hit.group(1)} {hit.group(2)}"
+    return (q.get(bet) or {}).get(value)

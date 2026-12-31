@@ -353,3 +353,22 @@ def test_basketball_quarters_follow_the_bookmaker_lines():
     assert bm.expected_total("q3") == pytest.approx(60.5, abs=0.2)          # Pinnacle's own 3rd-quarter line
     assert bm.expected_total("q4") == pytest.approx(229.5 - 115.5 - 60.5, abs=0.3)
     assert bm.total_over(59.5, "q3") > 0.5                                   # under 59.5 is not a 61% shot
+
+
+def test_worldwide_football_prices_and_guides():
+    from edge.football_api import market_prices
+    from edge.quotes import guide_quote
+    odds = [{"bookmakers": [
+        {"name": "Bet365", "bets": [
+            {"name": "Match Winner", "values": [{"value": "Home", "odd": "2.20"}, {"value": "Draw", "odd": "2.80"}, {"value": "Away", "odd": "3.30"}]},
+            {"name": "Goals Over/Under", "values": [{"value": "Over 2.5", "odd": "2.62"}, {"value": "Under 2.5", "odd": "1.44"}]}]},
+        {"name": "1xBet", "bets": [
+            {"name": "Match Winner", "values": [{"value": "Home", "odd": "2.30"}, {"value": "Draw", "odd": "2.90"}, {"value": "Away", "odd": "3.20"}]},
+            {"name": "Goals Over/Under", "values": [{"value": "Over 2.5", "odd": "2.70"}, {"value": "Under 2.5", "odd": "1.42"}]}]}]}]
+    p = market_prices(odds)
+    assert p["AvgD"] == pytest.approx(2.85) and p["books"] == 2
+    from edge.quotes import book_quotes
+    q = {"1xBet": book_quotes(odds)}
+    assert guide_quote("football", "Draw", q) == 2.90
+    assert guide_quote("football", "Under 2.5", q) == 1.42
+    assert guide_quote("football", "Home or Over 2.5", q) is None
