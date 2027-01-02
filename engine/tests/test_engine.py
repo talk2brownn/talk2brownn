@@ -372,3 +372,21 @@ def test_worldwide_football_prices_and_guides():
     assert guide_quote("football", "Draw", q) == 2.90
     assert guide_quote("football", "Under 2.5", q) == 1.42
     assert guide_quote("football", "Home or Over 2.5", q) is None
+
+
+def test_apisports_needs_dedicated_relay(monkeypatch, tmp_path):
+    """Nothing is sent to API-Sports unless the dedicated relay is set."""
+    import edge.data.apisports as api
+    import edge.data.http as http
+    monkeypatch.setattr(http, "CACHE_DIR", tmp_path)
+    monkeypatch.delenv("APISPORTS_PROXY", raising=False)
+    monkeypatch.delenv("EDGE_APISPORTS_DIRECT", raising=False)
+    sent = []
+    monkeypatch.setattr(api, "fetch", lambda *a, **k: sent.append(a) or b"{}")
+    with pytest.raises(api.ApiError, match="dedicated relay"):
+        api.get("basketball", "games", date="2027-01-02")
+    assert not sent
+    monkeypatch.setenv("APISPORTS_PROXY", "http://127.0.0.1:8888")
+    monkeypatch.setattr(api, "fetch", lambda *a, **k: sent.append(k["opener"]) or b'{"response": [1]}')
+    assert api.get("basketball", "games", date="2027-01-02") == [1]
+    assert sent and sent[0] is not None
