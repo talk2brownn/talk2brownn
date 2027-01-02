@@ -1,8 +1,12 @@
 # Runs the engine every morning, publishes the day's price sheet, keeps the
 # odds history, and deploys the website to Cloudflare Pages.
-# Needs two repository secrets (Settings -> Secrets and variables -> Actions):
+# Repository secrets (Settings -> Secrets and variables -> Actions):
 #   APISPORTS_KEY         your API-Sports key
 #   CLOUDFLARE_API_TOKEN  a Cloudflare API token with Cloudflare Pages: Edit
+#   RELAY_HOST            IP address of the dedicated relay server (relay/setup.sh)
+#   RELAY_SSH_KEY         the private key relay/setup.sh printed
+# API-Sports suspends free accounts used from shared cloud IPs, so its
+# requests go only through the relay; without it those sports are skipped.
 name: Daily prices
 
 # The main trigger is a punctual external call (workflow_dispatch) at about
@@ -49,6 +53,7 @@ jobs:
     env:
       HAS_APISPORTS_KEY: ${{ secrets.APISPORTS_KEY != '' }}
       HAS_CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+      HAS_RELAY: ${{ secrets.RELAY_HOST != '' && secrets.RELAY_SSH_KEY != '' }}
     steps:
       - name: Check secrets
         run: |
@@ -57,6 +62,9 @@ jobs:
           fi
           if [ "$HAS_CF_TOKEN" != "true" ]; then
             echo "::warning::CLOUDFLARE_API_TOKEN secret is not set: the website will not be deployed."
+          fi
+          if [ "$HAS_RELAY" != "true" ]; then
+            echo "::warning::RELAY_HOST / RELAY_SSH_KEY secrets are not set: API-Sports sports are skipped (European football still runs)."
           fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -73,6 +81,21 @@ jobs:
       - name: Test engine
         working-directory: engine
         run: python -m pytest -q
+      - name: Open tunnel to the dedicated relay
+        if: env.HAS_RELAY == 'true'
+        env:
+          RELAY_HOST: ${{ secrets.RELAY_HOST }}
+          RELAY_SSH_KEY: ${{ secrets.RELAY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$RELAY_SSH_KEY" | tr -d '\r' > ~/.ssh/relay && chmod 600 ~/.ssh/relay
+          if ssh -i ~/.ssh/relay -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes \
+               -o ServerAliveInterval=30 -o ConnectTimeout=20 -f -N -L 8888:127.0.0.1:8888 "relay@$RELAY_HOST"; then
+            echo "APISPORTS_PROXY=http://127.0.0.1:8888" >> "$GITHUB_ENV"
+            echo "Tunnel open: API-Sports requests go out from $RELAY_HOST."
+          else
+            echo "::warning::Could not reach the relay at $RELAY_HOST: API-Sports sports are skipped this run."
+          fi
       - name: Price today's games
         working-directory: engine
         env:

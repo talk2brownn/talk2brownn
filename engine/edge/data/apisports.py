@@ -8,9 +8,17 @@ Free plan facts, checked on 22 Nov 2026:
   - Odds by game id work for current games, from about 9 bookmakers
     including Pinnacle, with half, quarter and team-total lines.
 
-The key is never stored in code: this environment's network proxy adds it to
-requests for these hosts. The header below is a placeholder it overwrites.
-Every response is cached, so re-running a day costs no extra requests.
+The key is never stored in code: it comes from the APISPORTS_KEY variable
+(or a network proxy that adds it). Every response is cached, so re-running a
+day costs no extra requests.
+
+Dedicated IP: API-Sports suspends free accounts whose requests come from
+shared or rotating IP addresses (cloud runners, proxies). So requests that
+reach the network must go through the relay on our own server (relay/ in the
+repository), given as APISPORTS_PROXY, e.g. http://127.0.0.1:8888 through an
+SSH tunnel. Without it, nothing is sent and the sport is skipped; cached
+answers still work. EDGE_APISPORTS_DIRECT=1 sends directly, for a machine
+that itself has a dedicated IP.
 """
 
 from __future__ import annotations
@@ -19,6 +27,7 @@ import json
 import os
 import time
 import urllib.error
+import urllib.request
 from urllib.parse import urlencode
 
 from .http import fetch
@@ -37,6 +46,17 @@ _KEY_HEADER = {"x-apisports-key": os.environ.get("APISPORTS_KEY", "proxy-injecte
 
 class ApiError(RuntimeError):
     pass
+
+
+def _opener() -> urllib.request.OpenerDirector | None:
+    """How to reach API-Sports: only through the dedicated relay, unless direct
+    sending is switched on. Raises ApiError when neither is set."""
+    relay = os.environ.get("APISPORTS_PROXY", "").strip()
+    if relay:
+        return urllib.request.build_opener(urllib.request.ProxyHandler({"https": relay, "http": relay}))
+    if os.environ.get("EDGE_APISPORTS_DIRECT") == "1":
+        return None
+    raise ApiError("no dedicated relay set (APISPORTS_PROXY), so nothing was sent to API-Sports")
 
 
 # The free plan also limits requests per minute (about 10 for football), so
@@ -74,22 +94,26 @@ def get(sport: str, endpoint: str, max_age_hours: float = 6.0, **params) -> list
     query = urlencode(sorted(params.items()))
     url = f"{HOSTS[sport]}/{endpoint}?{query}"
     name = f"apisports/{sport}/{endpoint}/{query.replace('&', '_').replace('=', '-') or 'all'}.json"
+    opener = None
     if not _cached(name, max_age_hours):
+        opener = _opener()
         wait = MIN_INTERVAL.get(sport, 0) - (time.time() - _last_call.get(sport, 0))
         if wait > 0:
             time.sleep(wait)
         _last_call[sport] = time.time()
     try:
-        body = fetch(url, name, max_age_hours, headers=_KEY_HEADER)
+        body = fetch(url, name, max_age_hours, headers=_KEY_HEADER, opener=opener)
     except urllib.error.HTTPError as exc:
         if exc.code != 429:
             raise ApiError(f"{sport}/{endpoint}: HTTP {exc.code}") from exc
         time.sleep(61)   # rate limited: wait out the minute once, then retry
         _last_call[sport] = time.time()
         try:
-            body = fetch(url, name, max_age_hours, headers=_KEY_HEADER)
+            body = fetch(url, name, max_age_hours, headers=_KEY_HEADER, opener=opener)
         except urllib.error.HTTPError as exc2:
             raise ApiError(f"{sport}/{endpoint}: HTTP {exc2.code} after retry") from exc2
+    except (urllib.error.URLError, OSError) as exc:
+        raise ApiError(f"{sport}/{endpoint}: could not reach API-Sports ({exc})") from exc
     data = json.loads(body)
     errors = data.get("errors")
     if errors:

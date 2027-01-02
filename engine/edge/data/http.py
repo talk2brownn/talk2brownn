@@ -14,12 +14,13 @@ USER_AGENT = "edge-engine/0.1 (personal research)"
 
 
 def fetch(url: str, name: str, max_age_hours: float = 12.0,
-          headers: dict[str, str] | None = None) -> bytes:
+          headers: dict[str, str] | None = None,
+          opener: urllib.request.OpenerDirector | None = None) -> bytes:
     path = CACHE_DIR / name
     if path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600:
         return path.read_bytes()
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with (opener.open(req, timeout=60) if opener else urllib.request.urlopen(req, timeout=60)) as resp:
         body = resp.read()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
